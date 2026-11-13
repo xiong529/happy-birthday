@@ -2,14 +2,16 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>生日快乐</title>
 <style>
   html, body {
     margin: 0; padding: 0; height: 100%;
     overflow: hidden; background: #FFF8F5;
+    touch-action: none;          /* 手机端:禁用滚动/双击缩放手势 */
+    -webkit-user-select: none; user-select: none;
   }
-  canvas { display: block; }
+  canvas { display: block; touch-action: none; }
 </style>
 </head>
 <body>
@@ -65,11 +67,14 @@
   const canvas = document.getElementById('stage');
   const ctx = canvas.getContext('2d');
   let W = 0, H = 0, DPR = 1;
+  let IS_MOBILE = false, IS_LANDSCAPE = false;   // 手机端 / 横屏 标志
 
   function resizeCanvas() {
     DPR = Math.min(window.devicePixelRatio || 1, 2);
     W = window.innerWidth;
     H = window.innerHeight;
+    IS_MOBILE    = Math.min(W, H) < 700;   // 手机 / 小屏
+    IS_LANDSCAPE = W > H;                  // 横屏
     canvas.width  = Math.floor(W * DPR);
     canvas.height = Math.floor(H * DPR);
     canvas.style.width  = W + 'px';
@@ -205,7 +210,9 @@
       if (y < ymin) ymin = y; if (y > ymax) ymax = y;
     }
     const w = xmax - xmin, h = ymax - ymin;
-    const scale = Math.min(W * 0.72 / w, H * 0.80 / h);
+    // 手机横屏：按小边放得更大，留出左右文字空间
+    const scale = IS_LANDSCAPE ? Math.min(W * 0.42 / w, H * 0.86 / h)
+                               : Math.min(W * 0.72 / w, H * 0.80 / h);
     const cx = W / 2, cy = H / 2;
     const ox = (xmin + xmax) / 2, oy = (ymin + ymax) / 2;
 
@@ -419,9 +426,11 @@
     const myToken = newToken();
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 
-    const cx = W / 2;
     const start = performance.now();
-    const s = Math.min(W, H) / 1080;   // 蛋糕整体缩放
+    // 手机横屏:蛋糕更大、整体靠右,文字靠左,充分利用宽屏
+    const s = Math.min(W, H) / (IS_LANDSCAPE ? 760 : 1080);
+    const cakeCx = IS_LANDSCAPE ? W * 0.70 : W / 2;
+    const textCx = IS_LANDSCAPE ? W * 0.26 : W / 2;
 
     /* ---- 星星 ---- */
     const stars = [];
@@ -444,7 +453,7 @@
       guard++;
       const x = rand(80, W - 80);
       const y = rand(80, H - 80);
-      if (Math.abs(x - cx) < 380 * s && Math.abs(y - H / 2) < 260 * s) continue;
+      if (Math.abs(x - cakeCx) < 380 * s && Math.abs(y - H / 2) < 260 * s) continue;
       bigStars.push({
         x, y,
         rOut: Math.floor(rand(5, 9)) * s,
@@ -476,7 +485,7 @@
       ctx.strokeStyle = '#6B5B7C';
       ctx.lineWidth = 2 * s;
       ctx.beginPath();
-      ctx.rect(cx - 210 * s, plateTop, 420 * s, plateH);
+      ctx.rect(cakeCx - 210 * s, plateTop, 420 * s, plateH);
       ctx.fill();
       ctx.stroke();
     });
@@ -487,15 +496,15 @@
 
       add(L.delay, () => {
         ctx.fillStyle = L.main;
-        ctx.fillRect(cx - L.halfW, topY, L.halfW * 2, layerH);
+        ctx.fillRect(cakeCx - L.halfW, topY, L.halfW * 2, layerH);
       });
 
       add(L.delay + 0.04, () => {
         ctx.fillStyle = L.dark;
-        ctx.fillRect(cx - L.halfW, topY, L.halfW * 2, 5 * s);
+        ctx.fillRect(cakeCx - L.halfW, topY, L.halfW * 2, 5 * s);
       });
 
-      for (let x = cx - L.halfW + 5 * s; x < cx + L.halfW - 2 * s; x += 12 * s) {
+      for (let x = cakeCx - L.halfW + 5 * s; x < cakeCx + L.halfW - 2 * s; x += 12 * s) {
         const px = x;
         add(L.delay + 0.08, () => {
           ctx.fillStyle = L.cream;
@@ -509,7 +518,7 @@
     // 蜡烛
     const candleH   = 40 * s;
     const candleTop = topLayerTop - candleH;
-    const candleX   = [-70, -35, 0, 35, 70].map(p => cx + p * s);
+    const candleX   = [-70, -35, 0, 35, 70].map(p => cakeCx + p * s);
 
     for (const pos of candleX) {
       add(0.9, () => {
@@ -546,12 +555,12 @@
     const f2  = `bold ${42 * s}px ${FONT}`;
     const f3  = `italic ${24 * s}px Arial, ${FONT}`;
 
-    addText(cx + 1, t1y + 1, '把星河，送给你', f1, '#0A0A20', 1.1);
-    addText(cx,     t1y,     '把星河，送给你', f1, '#FFFFFF', 1.1);
-    addText(cx + 1, t2y + 1, '祝你生日快乐',   f2, '#0A0A20', 1.3);
-    addText(cx,     t2y,     '祝你生日快乐',   f2, '#FFFFFF', 1.3);
-    addText(cx + 1, t3y + 1, 'Happy Birthday', f3, '#0A0A20', 1.6);
-    addText(cx,     t3y,     'Happy Birthday', f3, '#FFC2D1', 1.6);
+    addText(textCx + 1, t1y + 1, '把星河，送给你', f1, '#0A0A20', 1.1);
+    addText(textCx,     t1y,     '把星河，送给你', f1, '#FFFFFF', 1.1);
+    addText(textCx + 1, t2y + 1, '祝你生日快乐',   f2, '#0A0A20', 1.3);
+    addText(textCx,     t2y,     '祝你生日快乐',   f2, '#FFFFFF', 1.3);
+    addText(textCx + 1, t3y + 1, 'Happy Birthday', f3, '#0A0A20', 1.6);
+    addText(textCx,     t3y,     'Happy Birthday', f3, '#FFC2D1', 1.6);
 
     /* ---- 主循环 ---- */
     let phase = 'draw';
@@ -645,13 +654,15 @@
   go(startPhase1);
 
   let resizeTimer = null;
-  window.addEventListener('resize', () => {
+  const scheduleResize = () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       resizeCanvas();
       go(currentStarter);   // 重播当前场景
     }, 300);
-  });
+  };
+  window.addEventListener('resize', scheduleResize);
+  window.addEventListener('orientationchange', scheduleResize);   // 手机旋转
 })();
 </script>
 </body>
