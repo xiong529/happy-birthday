@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>生日快乐</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    overflow: hidden; background: #FFF8F5;
+  }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<script>
+(() => {
+  'use strict';
+
+  /* ================= 常量 ================= */
+  const BG_TOP    = '#FFF8F5';
+  const BG_BOTTOM = '#FFE8EE';
+  const DARK_BG   = '#1A1A2E';
+
+  const CARD_COLORS = [
+    '#FFB3C6', '#FFC2D4', '#FFD6E0', '#FFE5EC', '#FFF0F3',
+    '#F7CAC9', '#F4B8C1', '#FFF5F7', '#FFD9DF', '#FFCCD5',
+    '#FFAAC8', '#FFB8CF', '#FFCFDC'
+  ];
+  const CARD_EDGE       = '#E8A0B4';
+  const CARD_SHADOW_FAR = '#D8B0C0';
+  const CARD_SHADOW_NEAR= '#C898A8';
+  const CARD_TEXT       = '#5C2A3A';
+
+  const STAR_TINTS  = ['#FFFFFF', '#FFE9A8', '#FFD700', '#C9E4FF', '#FFB6D9'];
+  const FLAME_COLORS= ['#FFEDB0', '#FFB347', '#FF5722'];
+
+  const WISHES = [
+    '生日快乐', '天天开心', '岁岁平安', '永远幸福', '万事顺意', '平安喜乐',
+    '好运连连', '梦想成真', '微笑常在', '健康如意', '心想事成', '事事顺利',
+    '开心快乐', '甜蜜幸福', '元气满满', '无忧无虑', '前程似锦', '幸福美满',
+    '笑口常开', '顺风顺水', '喜气洋洋', '平安顺遂', '福星高照', '吉星拱照',
+    '年年有余', '步步高升', '青春永驻', '活力四射', '美好如初', '温馨甜蜜',
+    '春风得意', '乐在其中', '如你所愿', '得偿所愿', '得心应手', '万事胜意'
+  ];
+
+  const SMALL_WISHES = [
+    '平安', '喜乐', '顺遂', '无忧', '暴富', '变美', '健康', '快乐',
+    '好运', '开心', '顺利', '幸福', '甜蜜', '元气', '心想事成', '万事胜意',
+    '花开富贵', '福禄寿喜', '笑口常开', '岁岁平安', '青春常驻', '活力四射',
+    '美梦成真', '吉星高照', '一帆风顺', '春风得意', '事事顺心', '好运常伴',
+    '幸福永远', '开心每天', '甜蜜幸福', '如意吉祥', '福气满满', '神采奕奕',
+    '容光焕发', '喜上眉梢', '甜甜蜜蜜', '元气满满', '笑逐颜开', '心花怒放',
+    '无拘无束', '自由自在', '一切顺利', '十全十美', '五福临门', '六六大顺',
+    '七星高照', '八方来财', '长长久久', '欢乐开怀', '喜气洋洋', '眉开眼笑',
+    '心满意足', '如鱼得水', '意气风发', '朝气蓬勃', '精神抖擞', '生龙活虎',
+    '红光满面', '鹤立鸡群', '出类拔萃', '卓尔不群', '才华横溢', '博学多才',
+    '多才多艺', '一鸣惊人', '出人头地', '平步青云', '扶摇直上', '前程万里'
+  ];
+
+  const FONT = '"Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", sans-serif';
+
+  /* ================= Canvas 初始化 ================= */
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d');
+  let W = 0, H = 0, DPR = 1;
+
+  function resizeCanvas() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width  = Math.floor(W * DPR);
+    canvas.height = Math.floor(H * DPR);
+    canvas.style.width  = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+
+  /* ================= 工具 ================= */
+  const easeOutCubic = t => 1 - Math.pow(1 - t, 3);
+  const rand  = (a, b) => a + Math.random() * (b - a);
+  const pick  = arr => arr[Math.floor(Math.random() * arr.length)];
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  function roundRect(x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  // 在 maxW 范围内自动缩字号
+  function fitFont(text, maxW, maxSize) {
+    let size = Math.max(7, Math.floor(maxSize));
+    for (; size >= 7; size--) {
+      ctx.font = `bold ${size}px ${FONT}`;
+      if (ctx.measureText(text).width <= maxW) return size;
+    }
+    return 7;
+  }
+
+  // 画一张卡片（阴影 + 主体 + 居中文字）
+  function drawCard(cx, cy, w, h, r, fill, text, fs, angleDeg) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (angleDeg) ctx.rotate(angleDeg * Math.PI / 180);
+
+    // 阴影
+    roundRect(-w / 2 + 2, -h / 2 + 3, w, h, r);
+    ctx.fillStyle = CARD_SHADOW_NEAR;
+    ctx.fill();
+
+    // 主体
+    roundRect(-w / 2, -h / 2, w, h, r);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.strokeStyle = CARD_EDGE;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // 文字
+    ctx.font = `bold ${fs}px ${FONT}`;
+    ctx.fillStyle = CARD_TEXT;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 0, 0);
+
+    ctx.restore();
+  }
+
+  function paintBgGradient(cTop, cBottom) {
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, cTop);
+    g.addColorStop(1, cBottom);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  /* ================= 循环 token（避免旧循环残留） ================= */
+  let token = 0;
+  const newToken = () => ++token;
+  const alive    = t => t === token;
+
+  /* ================= 转场：快照 + 叠加色渐变 ================= */
+  function transition(targetColor, duration, onDone) {
+    const myToken = newToken();
+
+    const snap = document.createElement('canvas');
+    snap.width  = canvas.width;
+    snap.height = canvas.height;
+    snap.getContext('2d').drawImage(canvas, 0, 0);
+
+    const start = performance.now();
+    function step(now) {
+      if (!alive(myToken)) return;
+      const t = Math.min(1, (now - start) / duration);
+      const e = easeOutCubic(t);
+
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);         // 物理像素坐标
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(snap, 0, 0);
+      ctx.globalAlpha = e;
+      ctx.fillStyle = targetColor;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.restore();
+
+      if (t >= 1) onDone();
+      else requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
+  /* ================= 心形轮廓 ================= */
+  function buildHeartOutline(n) {
+    const M = 3000;
+    const raw = [];
+    for (let i = 0; i < M; i++) {
+      const t = 2 * Math.PI * i / M;
+      const x = 16 * Math.pow(Math.sin(t), 3);
+      const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t)
+                  - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * 1.08;
+      raw.push([x, y]);
+    }
+
+    // 累计弧长
+    const cum = [0];
+    for (let i = 1; i < M; i++) {
+      const dx = raw[i][0] - raw[i - 1][0];
+      const dy = raw[i][1] - raw[i - 1][1];
+      cum.push(cum[i - 1] + Math.hypot(dx, dy));
+    }
+    const total = cum[M - 1] +
+      Math.hypot(raw[0][0] - raw[M - 1][0], raw[0][1] - raw[M - 1][1]);
+
+    // 包围盒 → 适配屏幕
+    let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
+    for (const [x, y] of raw) {
+      if (x < xmin) xmin = x; if (x > xmax) xmax = x;
+      if (y < ymin) ymin = y; if (y > ymax) ymax = y;
+    }
+    const w = xmax - xmin, h = ymax - ymin;
+    const scale = Math.min(W * 0.72 / w, H * 0.80 / h);
+    const cx = W / 2, cy = H / 2;
+    const ox = (xmin + xmax) / 2, oy = (ymin + ymax) / 2;
+
+    // 按弧长等分 n 个点
+    const pts = [];
+    let j = 0;
+    for (let k = 0; k < n; k++) {
+      const target = total * k / n;
+      while (j < M - 1 && cum[j] < target) j++;
+      const px = raw[j][0], py = raw[j][1];
+      pts.push([cx + (px - ox) * scale, cy + (py - oy) * scale]);
+    }
+
+    // 从最下方尖点开始
+    let start = 0, maxY = -Infinity;
+    for (let k = 0; k < n; k++) {
+      if (pts[k][1] > maxY) { maxY = pts[k][1]; start = k; }
+    }
+    const ordered = pts.slice(start).concat(pts.slice(0, start));
+    return { pts: ordered, spacing: total / n };
+  }
+
+  /* ================= 阶段 1：卡片沿爱心轮廓逐张画出 ================= */
+  function startPhase1() {
+    const myToken = newToken();
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    const N = 108;
+    const { pts, spacing } = buildHeartOutline(N);
+
+    // 水平卡片：宽 > 高，保证相邻能互叠
+    const cardW = Math.max(66, spacing * 2.15);
+    const cardH = Math.max(32, spacing * 1.55);
+    const radius = 8;
+    const maxFs = Math.min(14, cardH * 0.45);
+
+    // 预计算每张卡片的字号（避免每帧 measureText）
+    const styles = pts.map((_, k) => {
+      const text = WISHES[k % WISHES.length];
+      const fs = fitFont(text, cardW - 12, maxFs);
+      return { text, fs, color: CARD_COLORS[k % CARD_COLORS.length] };
+    });
+
+    let i = 0;
+    let nextAt = performance.now();
+    let doneAt = null;
+
+    function frame(now) {
+      if (!alive(myToken)) return;
+
+      // 每 22ms 出现一张，单帧最多补 2 张
+      let drawn = 0;
+      while (i < N && now >= nextAt && drawn < 2) {
+        i++; nextAt += 22; drawn++;
+      }
+
+      paintBgGradient(BG_TOP, BG_BOTTOM);
+      for (let k = 0; k < i; k++) {
+        const [x, y] = pts[k];
+        const s = styles[k];
+        drawCard(x, y, cardW, cardH, radius, s.color, s.text, s.fs, 0);
+      }
+
+      if (i >= N) {
+        if (doneAt === null) doneAt = now;
+        if (now - doneAt >= 1100) {
+          transition(BG_BOTTOM, 320, () => go(startPhase2));
+          return;
+        }
+      }
+
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  /* ================= 阶段 2：72 张卡片从中心炸开 ================= */
+  function generateTargets(N, cw, ch, cx, cy) {
+    const safeY = Math.max(140, ch * 4.2);
+    const placed = [];
+    let minDx = cw * 0.95, minDy = ch * 1.15;
+    let attempts = 0;
+    const maxAttempts = 60000;
+
+    while (placed.length < N && attempts < maxAttempts) {
+      attempts++;
+      if (attempts % 10000 === 0) { minDx *= 0.82; minDy *= 0.82; }
+
+      const x = rand(cw / 2 + 16, W - cw / 2 - 16);
+      const y = rand(ch / 2 + 16, H - ch / 2 - 16);
+      if (Math.abs(x - cx) < W * 0.23 && Math.abs(y - cy) < safeY) continue;
+
+      let ok = true;
+      for (const [px, py] of placed) {
+        if (Math.abs(x - px) < minDx && Math.abs(y - py) < minDy) { ok = false; break; }
+      }
+      if (ok) placed.push([x, y]);
+    }
+    while (placed.length < N) {
+      placed.push([
+        rand(cw / 2 + 16, W - cw / 2 - 16),
+        rand(ch / 2 + 16, H - ch / 2 - 16)
+      ]);
+    }
+    return placed;
+  }
+
+  function startPhase2() {
+    const myToken = newToken();
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    const cx = W / 2, cy = H / 2;
+    const base = Math.min(W, H);
+    const N = 72;
+    const cw = Math.max(74, Math.min(100, base * 0.080));
+    const ch = Math.max(28, cw * 0.38);
+    const fs = Math.max(8, Math.floor(ch * 0.33));
+    const radius = 8;
+    const titleSize = Math.max(28, base * 0.046);
+    const subSize   = Math.max(13, base * 0.020);
+
+    const targets = generateTargets(N, cw, ch, cx, cy);
+
+    const cards = [];
+    for (let k = 0; k < N; k++) {
+      const [tx, ty] = targets[k];
+      const sx = cx + rand(-8, 8);
+      const sy = cy + rand(-8, 8);
+      cards.push({
+        sx, sy, tx, ty,
+        x: sx, y: sy,
+        t: 0,
+        delay: k * 12,          // ms
+        angle: rand(-6, 6),
+        color: CARD_COLORS[k % CARD_COLORS.length],
+        text:  SMALL_WISHES[k % SMALL_WISHES.length]
+      });
+    }
+
+    let phase = 'fly';
+    let startTime = null, holdStart = 0, lastNow = null;
+
+    function drawTitle() {
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const ty = cy - titleSize * 1.55;
+      const sy = cy + subSize * 1.0;
+
+      ctx.font = `bold ${titleSize}px ${FONT}`;
+      ctx.fillStyle = CARD_SHADOW_FAR;
+      ctx.fillText('生日快乐 ♡', cx + 3, ty + 3);
+      ctx.fillStyle = '#E75480';
+      ctx.fillText('生日快乐 ♡', cx, ty);
+
+      ctx.font = `bold ${subSize}px ${FONT}`;
+      ctx.fillStyle = CARD_SHADOW_FAR;
+      ctx.fillText('希望你天天开心，永远幸福', cx + 2, sy + 2);
+      ctx.fillStyle = '#C94070';
+      ctx.fillText('希望你天天开心，永远幸福', cx, sy);
+    }
+
+    function frame(now) {
+      if (!alive(myToken)) return;
+      if (startTime === null) { startTime = now; lastNow = now; }
+
+      const elapsed = now - startTime;
+      const dt = clamp(now - lastNow, 0, 50);
+      const dtN = dt / 16.67;
+      lastNow = now;
+
+      paintBgGradient(BG_TOP, BG_BOTTOM);
+      drawTitle();
+
+      if (phase === 'fly') {
+        let allDone = true;
+        for (const c of cards) {
+          if (elapsed < c.delay) { allDone = false; continue; }
+          if (c.t < 1) {
+            c.t = Math.min(1, c.t + 0.09 * dtN);
+            const e = easeOutCubic(c.t);
+            c.x = c.sx + (c.tx - c.sx) * e;
+            c.y = c.sy + (c.ty - c.sy) * e;
+          }
+          if (c.t < 1) allDone = false;
+        }
+
+        for (const c of cards) {
+          if (elapsed >= c.delay) {
+            drawCard(c.x, c.y, cw, ch, radius, c.color, c.text, fs, c.angle);
+          }
+        }
+
+        if (allDone) { phase = 'hold'; holdStart = now; }
+      } else {
+        for (const c of cards) {
+          drawCard(c.x, c.y, cw, ch, radius, c.color, c.text, fs, c.angle);
+        }
+        if (now - holdStart >= 1200) {
+          transition(DARK_BG, 320, () => go(startPhase3));
+          return;
+        }
+      }
+
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  /* ================= 阶段 3：星空蛋糕 ================= */
+  function startPhase3() {
+    const myToken = newToken();
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    const cx = W / 2;
+    const start = performance.now();
+    const s = Math.min(W, H) / 1080;   // 蛋糕整体缩放
+
+    /* ---- 星星 ---- */
+    const stars = [];
+    for (let k = 0; k < 150; k++) {
+      stars.push({
+        x: rand(10, W - 10),
+        y: rand(10, H - 10),
+        r: pick([1, 1, 1, 1.5, 2, 2, 2.5, 3]),
+        c: pick(STAR_TINTS),
+        appear: rand(0, 0.8),
+        phase:  rand(0, Math.PI * 2),
+        spd:    rand(1, 3)
+      });
+    }
+
+    /* ---- 大星 ---- */
+    const bigStars = [];
+    let guard = 0;
+    while (bigStars.length < 8 && guard < 300) {
+      guard++;
+      const x = rand(80, W - 80);
+      const y = rand(80, H - 80);
+      if (Math.abs(x - cx) < 380 * s && Math.abs(y - H / 2) < 260 * s) continue;
+      bigStars.push({
+        x, y,
+        rOut: Math.floor(rand(5, 9)) * s,
+        c: pick(STAR_TINTS),
+        appear: rand(0.2, 1.0)
+      });
+    }
+
+    /* ---- 蛋糕几何 ---- */
+    const plateBottom = H / 2 + 110 * s;
+    const plateH      = 16 * s;
+    const layerH      = 50 * s;
+    const plateTop    = plateBottom - plateH;
+
+    const layers = [
+      { bottomY: plateTop,            halfW: 170 * s, main: '#FFB347', dark: '#8A5A1B', cream: '#FFE9A8', delay: 0.20 },
+      { bottomY: plateTop - layerH,   halfW: 130 * s, main: '#FF6B8A', dark: '#8A2C44', cream: '#FFD9E0', delay: 0.38 },
+      { bottomY: plateTop - 2*layerH, halfW:  92 * s, main: '#FFF5EE', dark: '#8A7060', cream: '#FFFFFF', delay: 0.56 }
+    ];
+    const topLayerTop = plateTop - 3 * layerH;
+
+    /* ---- 元素时间线 ---- */
+    const elements = [];
+    const add = (delay, draw) => elements.push({ delay, draw });
+
+    // 盘子
+    add(0, () => {
+      ctx.fillStyle = '#4A3A5C';
+      ctx.strokeStyle = '#6B5B7C';
+      ctx.lineWidth = 2 * s;
+      ctx.beginPath();
+      ctx.rect(cx - 210 * s, plateTop, 420 * s, plateH);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // 三层蛋糕
+    for (const L of layers) {
+      const topY = L.bottomY - layerH;
+
+      add(L.delay, () => {
+        ctx.fillStyle = L.main;
+        ctx.fillRect(cx - L.halfW, topY, L.halfW * 2, layerH);
+      });
+
+      add(L.delay + 0.04, () => {
+        ctx.fillStyle = L.dark;
+        ctx.fillRect(cx - L.halfW, topY, L.halfW * 2, 5 * s);
+      });
+
+      for (let x = cx - L.halfW + 5 * s; x < cx + L.halfW - 2 * s; x += 12 * s) {
+        const px = x;
+        add(L.delay + 0.08, () => {
+          ctx.fillStyle = L.cream;
+          ctx.beginPath();
+          ctx.ellipse(px, topY - 1 * s, 5 * s, 5 * s, 0, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+    }
+
+    // 蜡烛
+    const candleH   = 40 * s;
+    const candleTop = topLayerTop - candleH;
+    const candleX   = [-70, -35, 0, 35, 70].map(p => cx + p * s);
+
+    for (const pos of candleX) {
+      add(0.9, () => {
+        ctx.fillStyle = '#FFF8E7';
+        ctx.strokeStyle = '#C8A898';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.rect(pos - 5 * s, candleTop, 10 * s, candleH);
+        ctx.fill();
+        ctx.stroke();
+      });
+      for (let yy = candleTop + 4 * s; yy < topLayerTop; yy += 9 * s) {
+        const y0 = yy;
+        add(0.9, () => {
+          ctx.fillStyle = '#FF4D6D';
+          ctx.fillRect(pos - 5 * s, y0, 10 * s, 3 * s);
+        });
+      }
+    }
+
+    // 文字
+    function addText(x, y, text, font, color, delay) {
+      add(delay, () => {
+        ctx.font = font;
+        ctx.fillStyle = color;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, x, y);
+      });
+    }
+    const t1y = H * 0.076, t2y = H * 0.122;
+    const t3y = plateBottom + 42 * s;
+    const f1  = `bold ${30 * s}px ${FONT}`;
+    const f2  = `bold ${42 * s}px ${FONT}`;
+    const f3  = `italic ${24 * s}px Arial, ${FONT}`;
+
+    addText(cx + 1, t1y + 1, '把星河，送给你', f1, '#0A0A20', 1.1);
+    addText(cx,     t1y,     '把星河，送给你', f1, '#FFFFFF', 1.1);
+    addText(cx + 1, t2y + 1, '祝你生日快乐',   f2, '#0A0A20', 1.3);
+    addText(cx,     t2y,     '祝你生日快乐',   f2, '#FFFFFF', 1.3);
+    addText(cx + 1, t3y + 1, 'Happy Birthday', f3, '#0A0A20', 1.6);
+    addText(cx,     t3y,     'Happy Birthday', f3, '#FFC2D1', 1.6);
+
+    /* ---- 主循环 ---- */
+    let phase = 'draw';
+    let phaseStart = 0;
+
+    function drawStarShape(px, py, rOut, color) {
+      const rIn = rOut * 0.45;
+      ctx.beginPath();
+      for (let k = 0; k < 10; k++) {
+        const ang = -Math.PI / 2 + k * Math.PI / 5;
+        const rad = k % 2 === 0 ? rOut : rIn;
+        const x = px + rad * Math.cos(ang);
+        const y = py + rad * Math.sin(ang);
+        if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+
+    function frame(now) {
+      if (!alive(myToken)) return;
+      const elapsed = (now - start) / 1000;
+
+      /* 背景 */
+      ctx.fillStyle = DARK_BG;
+      ctx.fillRect(0, 0, W, H);
+
+      /* 小星星 */
+      for (const st of stars) {
+        if (elapsed < st.appear) continue;
+        const tw = Math.sin(elapsed * st.spd + st.phase);
+        const r  = Math.max(0.6, st.r * (0.6 + 0.5 * tw));
+        ctx.fillStyle = st.c;
+        ctx.beginPath();
+        ctx.arc(st.x, st.y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      /* 大星 */
+      for (const st of bigStars) {
+        if (elapsed < st.appear) continue;
+        drawStarShape(st.x, st.y, st.rOut, st.c);
+      }
+
+      /* 蛋糕元素 */
+      for (const e of elements) {
+        if (elapsed >= e.delay) e.draw();
+      }
+
+      /* 火焰 */
+      if (elapsed >= 1.0) {
+        for (let k = 0; k < candleX.length; k++) {
+          const fx = candleX[k];
+          const dx = Math.sin(elapsed * 6 + k * 1.5) * 1.5 * s;
+          const dy = Math.sin(elapsed * 9 + k * 0.9) * 1.5 * s;
+          const fh = (12 + Math.sin(elapsed * 7 + k) * 3) * s;
+          const ci = Math.floor(Math.abs(Math.sin(elapsed * 2.5 + k)) * 3) % 3;
+
+          ctx.fillStyle = FLAME_COLORS[ci];
+          ctx.beginPath();
+          ctx.ellipse(fx + dx, candleTop - fh / 2 + dy, 5 * s, fh / 2, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      /* 结束 / 循环 */
+      if (phase === 'draw' && elapsed >= 5.5) {
+        phase = 'end';
+        phaseStart = now;
+      } else if (phase === 'end') {
+        if (now - phaseStart >= 500) {
+          transition(BG_TOP, 400, () => go(startPhase1));
+          return;
+        }
+      }
+
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  /* ================= 入口 & resize ================= */
+  let currentStarter = startPhase1;
+  function go(starter) {
+    currentStarter = starter;
+    starter();
+  }
+
+  resizeCanvas();
+  go(startPhase1);
+
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      resizeCanvas();
+      go(currentStarter);   // 重播当前场景
+    }, 300);
+  });
+})();
+</script>
+</body>
+</html>
