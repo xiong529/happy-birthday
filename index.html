@@ -1590,7 +1590,12 @@
           };
           try {
             var p = a.play();
-            if (p && p.then) p.then(audible, function () { try { var q = a.play(); if (q && q.then) q.then(silent, fail); else silent(); } catch (e) { fail(); } });
+            if (p && p.then) p.then(audible, function () {
+              // audible start was blocked (the usual case before any gesture): browsers do allow a muted start,
+              // so come up silent and let the first touch unmute at that same second
+              try { a.muted = true; } catch (e) { }
+              try { var q = a.play(); if (q && q.then) q.then(silent, fail); else silent(); } catch (e) { fail(); }
+            });
             else audible();
           } catch (e) { fail(); return false; }
           return true;
@@ -1610,7 +1615,7 @@
           var t = cur; if (!t || !t.mode || t.id !== want) return false;
           if (t.mode === "buf") return !!(ctx && ctx.state === "running" && (t.srcs.length || t.pending || t.decoding));
           if (t.pending || t.decoding) return !!(ctx && ctx.state === "running");
-          return !!(t.el && !t.el.paused);
+          return !!(t.el && !t.el.paused && !t.silent);
         };
         P.running = function () { return !!(ctx && ctx.state === "running"); };
         P.want = function () { return want; };
