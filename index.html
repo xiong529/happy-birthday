@@ -1468,7 +1468,15 @@
       function SongPlayer(o) {
         var P = {}, XF = o.xf || 1.4, VOL = o.vol || .85, mime = o.mime || "audio/mpeg";
         var ctx = null, out = null, an = null, T = {}, cur = null, want = null, duckLv = 1, unlocked = false, lastState = null;
-        function tr(id) { if (!T[id]) T[id] = { id: id, b64: o.tracks[id], buf: null, decoding: false, gain: null, srcs: [], timer: null, gen: 0, el: null, mode: null, raf: 0 }; return T[id]; }
+        // two tracks built from the same audio data share one playback state, so switching
+        // between them keeps the song running instead of restarting it from the top
+        function tr(id) {
+          if (T[id]) { if (!T[id].b64) T[id].b64 = o.tracks[id]; T[id].id = id; return T[id]; }
+          var src = o.tracks[id];
+          for (var k in T) if (T[k].b64 && T[k].b64 === src) { var sh = T[k]; sh.id = id; T[id] = sh; return sh; }
+          T[id] = { id: id, b64: src, buf: null, decoding: false, gain: null, srcs: [], timer: null, gen: 0, el: null, mode: null, raf: 0 };
+          return T[id];
+        }
         function getCtx(create) {
           if (ctx || !create) return ctx;
           try { ctx = o.ctx(); } catch (e) { ctx = null; }
@@ -1527,8 +1535,8 @@
         function useBuf() { return !!(ctx && (unlocked || ctx.state === "running")); }
         P.addTrack = function (id, b64) { o.tracks[id] = b64; if (T[id] && !T[id].b64) T[id].b64 = b64; };
         P.play = function (id, fade) {
-          if (fade == null) fade = 2; if (cur && cur.id !== id) duckLv = 1; want = id; var t = tr(id);
-          for (var k in T) if (k !== id && T[k].mode) stopTrack(T[k], Math.max(fade, .4)); // a real cross fade between songs
+          if (fade == null) fade = 2; var t = tr(id); if (cur && cur !== t) duckLv = 1; want = id;
+          for (var k in T) if (k !== id && T[k] !== t && T[k].mode) stopTrack(T[k], Math.max(fade, .4)); // a real cross fade between songs; a shared track keeps playing
           cur = t;
           if (!useBuf()) { P.autoplay(id, fade); return; }
           if (t.mode === "buf") { ramp(t.gain, VOL * duckLv, fade); notify(); return; }
